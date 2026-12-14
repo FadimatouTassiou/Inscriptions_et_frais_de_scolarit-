@@ -1,0 +1,25 @@
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+
+# Environnement Python et outils
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Donnees, bases locales et fichiers generes par Rahma
+*.db
+*.sqlite
+*.sqlite3
+donnees/
+sorties/
