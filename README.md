@@ -10,7 +10,8 @@ Enseignant : Mohamed Moubarak Samsoudine Boureima
 | Membre | GitHub |
 | :--- | :--- |
 | Fadimatou Tassiou | [FadimatouTassiou](https://github.com/FadimatouTassiou) |
-| [A COMPLETER] | [A COMPLETER] |
+| Maïchatou MOCTAR SALEY (2404019) | [hackmg05-bot](https://github.com/hackmg05-bot) |
+
 
 ---
 
