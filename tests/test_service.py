@@ -1,5 +1,6 @@
 """Tests des regles de gestion R1 a R15, recherche, filtres et annee 2040-2041."""
 
+import logging
 from datetime import date
 from pathlib import Path
 
@@ -15,6 +16,7 @@ from rahma.erreurs import (
     InscriptionDejaExistanteError,
     InscriptionSoldeeError,
     ModificationRefuseeError,
+    MontantInvalideError,
 )
 from rahma.modeles import (
     FiltreRecherche,
@@ -22,6 +24,7 @@ from rahma.modeles import (
     Sexe,
     StatutInscription,
 )
+from rahma.recus import enregistrer_recu
 from rahma.service import ServiceRahma
 from rahma.stockage_sqlite import StockageSQLite
 
@@ -254,7 +257,12 @@ def test_recherche_intelligente_caracteres_speciaux_et_filtre(tmp_path: Path) ->
         assert len(service.rechercher_etudiants("fat")) == 1
         assert len(service.rechercher_etudiants("90000011")) == 1
 
-        filtre = FiltreRecherche(sexe=Sexe.FEMININ, code_filiere="INFO", tri="nom")
+        filtre = FiltreRecherche(
+            sexe=Sexe.FEMININ,
+            code_filiere="INFO",
+            annee_universitaire="2026-2027",
+            tri="nom",
+        )
         vues = service.filtrer_etudiants(filtre, aujourd_hui=JOUR)
         assert len(vues) == 1
         assert vues[0].etudiant.matricule == e1.matricule
@@ -341,3 +349,121 @@ def test_apercu_versements_compteurs(service_temp: ServiceRahma) -> None:
     apercu = service_temp.apercu_versements(aujourd_hui=JOUR)
     assert apercu.inscriptions_soldees == 1
     assert apercu.tranches_reglees == 3
+
+
+def test_r15_modifier_date_inscription_et_recalcul_echeances(
+    service_temp: ServiceRahma,
+) -> None:
+    service_temp.ajouter_filiere("INFO", "Informatique", 300_000, aujourd_hui=JOUR)
+    etu = service_temp.ajouter_etudiant(
+        "Issa", "Nadia", Sexe.FEMININ, date(2005, 3, 10), "90000060", aujourd_hui=JOUR
+    )
+    ins = service_temp.inscrire_etudiant(
+        etu.matricule, "INFO", "2026-2027", date_inscription=JOUR, aujourd_hui=JOUR
+    )
+
+    # Date passee refusee (R11)
+    with pytest.raises(DateInvalideError):
+        service_temp.modifier_inscription(
+            ins.numero,
+            nouvelle_date_inscription=date(2026, 10, 10),
+            aujourd_hui=JOUR,
+        )
+
+    # Date future valide : les echeances sont recalculees
+    nouvelle_date = date(2026, 11, 1)
+    maj = service_temp.modifier_inscription(
+        ins.numero,
+        nouvelle_date_inscription=nouvelle_date,
+        aujourd_hui=JOUR,
+    )
+    assert maj.date_inscription == nouvelle_date
+    sit = service_temp.obtenir_situation(ins.numero, aujourd_hui=JOUR)
+    assert sit.tranches[0].echeance == date(2027, 2, 1)
+
+    # Un versement deja enregistre avant la nouvelle date bloque la modification (R12)
+    service_temp.enregistrer_versement(
+        ins.numero,
+        50_000,
+        ModePaiement.ESPECES,
+        date_versement=date(2026, 11, 5),
+        aujourd_hui=date(2026, 11, 10),
+    )
+    with pytest.raises(DateInvalideError):
+        service_temp.modifier_inscription(
+            ins.numero,
+            nouvelle_date_inscription=date(2026, 11, 10),
+            aujourd_hui=date(2026, 11, 10),
+        )
+
+
+def test_r16_modifier_versement_statut_recu_et_journal(
+    service_temp: ServiceRahma,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    service_temp.ajouter_filiere("INFO", "Informatique", 300_000, aujourd_hui=JOUR)
+    etu = service_temp.ajouter_etudiant(
+        "Moussa",
+        "Oumar",
+        Sexe.MASCULIN,
+        date(2004, 2, 15),
+        "90000070",
+        aujourd_hui=JOUR,
+    )
+    ins = service_temp.inscrire_etudiant(
+        etu.matricule, "INFO", "2026-2027", date_inscription=JOUR, aujourd_hui=JOUR
+    )
+    vers, _, _ = service_temp.enregistrer_versement(
+        ins.numero,
+        300_000,
+        ModePaiement.ESPECES,
+        date_versement=JOUR,
+        aujourd_hui=JOUR,
+    )
+    assert (
+        service_temp.obtenir_inscription(ins.numero).statut == StatutInscription.SOLDEE
+    )
+
+    # Regles R3, R4 et R12 reverifiees lors de la modification
+    with pytest.raises(MontantInvalideError):
+        service_temp.modifier_versement(
+            vers.numero, nouveau_montant=0, aujourd_hui=JOUR
+        )
+    with pytest.raises(DepassementFraisError):
+        service_temp.modifier_versement(
+            vers.numero, nouveau_montant=350_000, aujourd_hui=JOUR
+        )
+    with pytest.raises(DateInvalideError):
+        service_temp.modifier_versement(
+            vers.numero, nouvelle_date=date(2026, 10, 10), aujourd_hui=JOUR
+        )
+
+    # Correction valide : le statut redescend de SOLDEE a VALIDEE
+    date_corr = date(2026, 10, 20)
+    with caplog.at_level(logging.INFO, logger="rahma.service"):
+        vers_maj, reglees, sit_apres = service_temp.modifier_versement(
+            vers.numero,
+            nouveau_montant=150_000,
+            nouvelle_date=date_corr,
+            nouveau_mode=ModePaiement.WAVE,
+            aujourd_hui=date_corr,
+        )
+
+    assert vers_maj.numero_recu == vers.numero_recu
+    assert vers_maj.montant == 150_000
+    assert vers_maj.mode_paiement == ModePaiement.WAVE
+    assert sit_apres.inscription.statut == StatutInscription.VALIDEE
+    assert reglees == (1,)
+    assert "300000 -> 150000" in caplog.text
+
+    chemin = enregistrer_recu(
+        sit_apres,
+        vers_maj,
+        tmp_path / "sorties",
+        tranches_reglees=reglees,
+        corrige_le=date_corr,
+    )
+    contenu = chemin.read_text(encoding="utf-8")
+    assert vers.numero_recu in contenu
+    assert "CORRIGE le 20/10/2026" in contenu
