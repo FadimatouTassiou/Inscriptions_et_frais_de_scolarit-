@@ -8,7 +8,6 @@ jusqu'a NOMBRE_ESSAIS fois avant de revenir proprement au sous-menu.
 from collections.abc import Callable, Sequence
 from datetime import date, datetime
 from pathlib import Path
-from typing import TypeVar
 
 from rahma.constantes import (
     FORMAT_DATE_AFFICHAGE,
@@ -28,8 +27,6 @@ from rahma.modeles import (
     valider_nom_personne,
     valider_telephone,
 )
-
-T = TypeVar("T")
 
 
 def _signaler_echec(essai: int, message: str, exemple: str) -> None:
@@ -208,7 +205,7 @@ def demander_date_naissance(aujourd_hui: date | None = None) -> date:
     raise AbandonSaisieError("Retour au sous-menu.")
 
 
-def demander_choix_liste(
+def demander_choix_liste[T](
     titre: str,
     elements: Sequence[T],
     formater: Callable[[T], str],

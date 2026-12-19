@@ -1,10 +1,11 @@
 """Couche metier de l'application Rahma.
 
-Ce module applique toutes les regles de gestion (R1 a R15) et les operations
+Ce module applique toutes les regles de gestion (R1 a R16) et les operations
 automatiques (A1 a A8). Il ne contient aucune saisie utilisateur (input) ni
 aucun affichage terminal (print).
 """
 
+import logging
 from dataclasses import dataclass
 from datetime import date
 
@@ -33,6 +34,7 @@ from rahma.erreurs import (
     ModificationRefuseeError,
     MontantInvalideError,
     RahmaError,
+    VersementIntrouvableError,
 )
 from rahma.modeles import (
     EtatTranche,
@@ -50,6 +52,8 @@ from rahma.modeles import (
     valider_code_filiere,
 )
 from rahma.stockage import Stockage
+
+journal = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -520,6 +524,7 @@ class ServiceRahma:
         numero_inscription: str,
         nouveau_code_filiere: str | None = None,
         nouvelle_annee: str | None = None,
+        nouvelle_date_inscription: date | None = None,
         aujourd_hui: date | None = None,
     ) -> Inscription:
         """Modifie une inscription en respectant strictement la regle R15."""
@@ -547,11 +552,7 @@ class ServiceRahma:
                 "Modification refusee : une inscription qui a deja des versements ne peut changer ni de filiere ni d'annee."
             )
 
-        if changement_filiere and nouveau_code_filiere is not None:
-            nouvelle_filiere = self.obtenir_filiere(nouveau_code_filiere)
-            inscription.code_filiere = nouvelle_filiere.code
-            inscription.frais_dus = nouvelle_filiere.frais
-
+        annee_cible = inscription.annee_universitaire
         if changement_annee and nouvelle_annee is not None:
             annee_valide = valider_annee_universitaire(nouvelle_annee)
             courante, suivante = self.annees_autorisees_inscription(reference)
@@ -567,12 +568,40 @@ class ServiceRahma:
                 raise InscriptionDejaExistanteError(
                     f"Cet etudiant est deja inscrit pour l'annee {annee_valide}."
                 )
-            _, fin_annee = bornes_annee_universitaire(annee_valide)
-            if inscription.date_inscription > fin_annee:
+            annee_cible = annee_valide
+
+        date_cible = (
+            nouvelle_date_inscription
+            if nouvelle_date_inscription is not None
+            else inscription.date_inscription
+        )
+        if nouvelle_date_inscription is not None:
+            # R11 : la nouvelle date ne doit pas etre dans le passe.
+            if date_cible < reference:
                 raise DateInvalideError(
-                    "La date d'inscription depasse la fin de la nouvelle annee choisie."
+                    "Date d'inscription invalide : elle ne peut pas etre dans le passe."
                 )
-            inscription.annee_universitaire = annee_valide
+            # R12 : aucun versement deja enregistre ne doit preceder la nouvelle date.
+            for vers in versements:
+                if vers.date_versement < date_cible:
+                    raise DateInvalideError(
+                        "Date d'inscription refusee : un versement existe deja avant le "
+                        f"{date_cible.strftime('%d/%m/%Y')} ({vers.numero})."
+                    )
+
+        _, fin_annee = bornes_annee_universitaire(annee_cible)
+        if date_cible > fin_annee:
+            raise DateInvalideError(
+                "La date d'inscription depasse la fin de l'annee universitaire choisie."
+            )
+
+        if changement_filiere and nouveau_code_filiere is not None:
+            nouvelle_filiere = self.obtenir_filiere(nouveau_code_filiere)
+            inscription.code_filiere = nouvelle_filiere.code
+            inscription.frais_dus = nouvelle_filiere.frais
+
+        inscription.annee_universitaire = annee_cible
+        inscription.date_inscription = date_cible
 
         self.stockage.modifier_inscription(inscription)
         return inscription
@@ -737,6 +766,102 @@ class ServiceRahma:
 
         situation = self.obtenir_situation(inscription.numero, aujourd_hui=reference)
         return versement, reglees_maintenant, situation
+
+    def modifier_versement(
+        self,
+        numero_versement: str,
+        nouveau_montant: int | None = None,
+        nouvelle_date: date | None = None,
+        nouveau_mode: ModePaiement | None = None,
+        aujourd_hui: date | None = None,
+    ) -> tuple[Versement, tuple[int, ...], SituationInscription]:
+        """Modifie un versement (R16), recalcule le statut et journalise l'operation."""
+        reference = self._date_ref(aujourd_hui)
+        cle = numero_versement.strip().upper()
+        ancien = self.stockage.obtenir_versement(cle)
+        if ancien is None:
+            raise VersementIntrouvableError(
+                f"Aucun versement trouve avec le numero {cle}."
+            )
+
+        inscription = self.obtenir_inscription(ancien.numero_inscription)
+        montant_final = ancien.montant if nouveau_montant is None else nouveau_montant
+        date_finale = ancien.date_versement if nouvelle_date is None else nouvelle_date
+        mode_final = ancien.mode_paiement if nouveau_mode is None else nouveau_mode
+
+        # R3 et R12 : montant > 0 et date comprise entre l'inscription et aujourd'hui.
+        if (
+            isinstance(montant_final, bool)
+            or not isinstance(montant_final, int)
+            or montant_final <= 0
+        ):
+            raise MontantInvalideError(
+                "Le montant du versement doit etre un entier strictement positif en FCFA."
+            )
+        if date_finale > reference:
+            raise DateInvalideError(
+                "Date de versement invalide : elle ne peut pas etre dans le futur."
+            )
+        if date_finale < inscription.date_inscription:
+            raise DateInvalideError(
+                "Date de versement invalide : elle ne peut pas preceder la date d'inscription "
+                f"({inscription.date_inscription.strftime('%d/%m/%Y')})."
+            )
+
+        # R4 : le nouveau total (sans compter l'ancien montant) ne depasse pas frais_dus.
+        total_actuel = self.stockage.total_verse_inscription(inscription.numero)
+        total_sans_ancien = total_actuel - ancien.montant
+        max_autorise = inscription.frais_dus - total_sans_ancien
+        if montant_final > max_autorise:
+            raise DepassementFraisError(
+                f"Modification refusee : le montant ({montant_final} FCFA) depasse le maximum "
+                f"autorise ({max_autorise} FCFA)."
+            )
+
+        versement_maj = Versement(
+            numero=ancien.numero,
+            numero_inscription=ancien.numero_inscription,
+            montant=montant_final,
+            date_versement=date_finale,
+            mode_paiement=mode_final,
+            numero_recu=ancien.numero_recu,
+            aujourd_hui=reference,
+        )
+
+        nouveau_total = total_sans_ancien + montant_final
+        nouveau_statut = determiner_statut_inscription(
+            inscription.frais_dus,
+            nouveau_total,
+        )
+        self.stockage.modifier_versement(versement_maj, nouveau_statut)
+
+        # Journalisation obligatoire de la correction (ancienne et nouvelle valeur).
+        journal.info(
+            "Correction versement %s (recu %s) : montant %s -> %s FCFA | "
+            "date %s -> %s | mode %s -> %s | statut %s -> %s",
+            ancien.numero,
+            ancien.numero_recu,
+            ancien.montant,
+            versement_maj.montant,
+            ancien.date_versement.strftime("%d/%m/%Y"),
+            versement_maj.date_versement.strftime("%d/%m/%Y"),
+            ancien.mode_paiement.value,
+            versement_maj.mode_paiement.value,
+            inscription.statut.value,
+            nouveau_statut.value,
+        )
+
+        tranches_apres = calculer_tranches(
+            inscription.frais_dus,
+            inscription.date_inscription,
+            nouveau_total,
+            reference,
+        )
+        reglees_apres = tuple(
+            t.rang for t in tranches_apres if t.etat == EtatTranche.REGLEE
+        )
+        situation = self.obtenir_situation(inscription.numero, aujourd_hui=reference)
+        return versement_maj, reglees_apres, situation
 
     def obtenir_situation(
         self,

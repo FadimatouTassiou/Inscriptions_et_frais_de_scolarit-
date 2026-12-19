@@ -21,5 +21,6 @@ htmlcov/
 *.db
 *.sqlite
 *.sqlite3
-donnees/
+donnees/*.db
+donnees/*.sqlite*
 sorties/

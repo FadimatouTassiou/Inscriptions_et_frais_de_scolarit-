@@ -615,14 +615,24 @@ def _menu_etudiants(service: ServiceRahma) -> None:
                         if demander_oui_non("Changer l'annee universitaire ?")
                         else None
                     )
+                    nouvelle_date_ins = (
+                        demander_date(
+                            "Nouvelle date d'inscription",
+                            defaut_aujourd_hui=False,
+                        )
+                        if demander_oui_non("Changer la date d'inscription ?")
+                        else None
+                    )
                     inscr_maj = service.modifier_inscription(
                         inscr_cible.numero,
                         nouveau_code_filiere=nouvelle_filiere,
                         nouvelle_annee=nouvelle_annee,
+                        nouvelle_date_inscription=nouvelle_date_ins,
                     )
                     print(
                         f"\nInscription {inscr_maj.numero} mise a jour : "
-                        f"{inscr_maj.code_filiere} ({inscr_maj.annee_universitaire})."
+                        f"{inscr_maj.code_filiere} ({inscr_maj.annee_universitaire}) "
+                        f"du {inscr_maj.date_inscription.strftime(FORMAT_DATE_AFFICHAGE)}."
                     )
         except RahmaError as erreur:
             print(f"\nAttention : {erreur}")
@@ -650,14 +660,15 @@ def _menu_versements(service: ServiceRahma, dossier_sorties: Path) -> None:
                 "Enregistrer un versement",
                 "Consulter la situation d'un etudiant",
                 "Lister les versements (avec filtres)",
+                "Modifier un versement (R16)",
                 "Liste des tranches en retard",
                 "Reimprimer un recu",
                 "Retour au menu principal",
             ]
         )
         try:
-            choix = demander_choix_menu(6)
-            if choix == 6:
+            choix = demander_choix_menu(7)
+            if choix == 7:
                 return
             if choix == 1:
                 etudiant = _rechercher_etudiant_interactif(service)
@@ -748,6 +759,70 @@ def _menu_versements(service: ServiceRahma, dossier_sorties: Path) -> None:
                     f"\nNombre de versements : {len(versements)} | Total : {formater_montant(total)}"
                 )
             elif choix == 4:
+                etudiant = _rechercher_etudiant_interactif(service)
+                situations = service.obtenir_situations_etudiant(etudiant.matricule)
+                tous_versements = [
+                    vers for sit in situations for vers in sit.versements
+                ]
+                if not tous_versements:
+                    print("Cet etudiant n'a effectue aucun versement.")
+                else:
+                    vers_cible = demander_choix_liste(
+                        "Choisir le versement a modifier :",
+                        tous_versements,
+                        lambda v: (
+                            f"{v.numero} ({v.numero_recu}) | "
+                            f"{v.date_versement.strftime(FORMAT_DATE_AFFICHAGE)} | "
+                            f"{formater_montant(v.montant)} | {v.mode_paiement.value}"
+                        ),
+                    )
+                    sit_avant = service.obtenir_situation(vers_cible.numero_inscription)
+                    max_autorise = sit_avant.inscription.frais_dus - (
+                        sit_avant.total_verse - vers_cible.montant
+                    )
+                    nouveau_montant = (
+                        demander_montant(
+                            f"Nouveau montant (max {max_autorise} FCFA)",
+                            minimum=1,
+                            maximum=max_autorise,
+                        )
+                        if demander_oui_non("Modifier le montant ?")
+                        else None
+                    )
+                    nouvelle_date_vers = (
+                        demander_date(
+                            "Nouvelle date du versement",
+                            defaut_aujourd_hui=False,
+                        )
+                        if demander_oui_non("Modifier la date du versement ?")
+                        else None
+                    )
+                    nouveau_mode = (
+                        demander_choix_liste(
+                            "Nouveau mode de paiement :",
+                            list(ModePaiement),
+                            lambda m: m.value,
+                        )
+                        if demander_oui_non("Modifier le mode de paiement ?")
+                        else None
+                    )
+                    vers_maj, reglees_maj, sit_apres = service.modifier_versement(
+                        vers_cible.numero,
+                        nouveau_montant=nouveau_montant,
+                        nouvelle_date=nouvelle_date_vers,
+                        nouveau_mode=nouveau_mode,
+                    )
+                    chemin_recu = enregistrer_recu(
+                        sit_apres,
+                        vers_maj,
+                        dossier_sorties,
+                        tranches_reglees=reglees_maj,
+                        corrige_le=date.today(),
+                    )
+                    print("\nVersement modifie et recu regenere !")
+                    print(chemin_recu.read_text(encoding="utf-8"))
+                    print(f"Recu mis a jour dans : {chemin_recu.resolve()}")
+            elif choix == 5:
                 annee_filtre = _demander_annee_filtre_facultative()
                 retards = service.lister_tranches_en_retard(
                     annee_universitaire=annee_filtre
@@ -781,7 +856,7 @@ def _menu_versements(service: ServiceRahma, dossier_sorties: Path) -> None:
                     lignes,
                     titre="Tranches en retard",
                 )
-            elif choix == 5:
+            elif choix == 6:
                 etudiant = _rechercher_etudiant_interactif(service)
                 situations = service.obtenir_situations_etudiant(etudiant.matricule)
                 tous_versements = [
@@ -1043,7 +1118,7 @@ def lancer_application(racine: Path | None = None) -> int:
             elif choix == 6:
                 afficher_au_revoir()
                 return 0
-    except (KeyboardInterrupt, EOFError):
+    except KeyboardInterrupt, EOFError:
         afficher_au_revoir()
         return 0
     finally:
