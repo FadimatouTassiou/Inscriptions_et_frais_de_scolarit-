@@ -115,6 +115,14 @@ class Stockage(ABC):
         """Enregistre un versement et met a jour le statut de l'inscription."""
 
     @abstractmethod
+    def modifier_versement(
+        self,
+        versement: Versement,
+        nouveau_statut: StatutInscription,
+    ) -> None:
+        """Met a jour un versement existant et le statut de son inscription."""
+
+    @abstractmethod
     def obtenir_versement(self, numero: str) -> Versement | None:
         """Retourne un versement par son numero, ou None si introuvable."""
 

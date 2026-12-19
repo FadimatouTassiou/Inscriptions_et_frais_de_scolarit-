@@ -71,3 +71,11 @@ class GenerationRecuError(RahmaError):
 
 class AbandonSaisieError(RahmaError):
     """Levee apres trop d'echecs de saisie pour revenir au sous-menu."""
+
+
+class VersementIntrouvableError(RahmaError):
+    """Levee lorsqu'aucun versement ne correspond au numero demande."""
+
+
+class StockageError(RahmaError):
+    """Levee lorsqu'une erreur technique survient lors de l'acces aux donnees."""

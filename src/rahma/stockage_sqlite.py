@@ -17,6 +17,8 @@ from rahma.erreurs import (
     FiliereIntrouvableError,
     InscriptionDejaExistanteError,
     RahmaError,
+    StockageError,
+    VersementIntrouvableError,
 )
 from rahma.modeles import (
     Etudiant,
@@ -65,7 +67,7 @@ class StockageSQLite(Stockage):
                 self._connexion = connexion
             except (sqlite3.Error, OSError) as erreur:
                 journal.error("Impossible d'ouvrir la base SQLite : %s", erreur)
-                raise RahmaError(
+                raise StockageError(
                     "Impossible d'acceder a la base de donnees locale."
                 ) from erreur
         return self._connexion
@@ -131,7 +133,7 @@ class StockageSQLite(Stockage):
                 )
         except sqlite3.Error as erreur:
             journal.error("Erreur lors de l'initialisation SQLite : %s", erreur)
-            raise RahmaError(
+            raise StockageError(
                 "La creation des tables de la base de donnees a echoue."
             ) from erreur
 
@@ -222,7 +224,7 @@ class StockageSQLite(Stockage):
             ) from erreur
         except sqlite3.Error as erreur:
             journal.error("Erreur SQLite ajout filiere : %s", erreur)
-            raise RahmaError("Impossible d'enregistrer la filiere.") from erreur
+            raise StockageError("Impossible d'enregistrer la filiere.") from erreur
 
     def modifier_filiere(self, filiere: Filiere) -> None:
         connexion = self._obtenir_connexion()
@@ -249,7 +251,7 @@ class StockageSQLite(Stockage):
             raise
         except sqlite3.Error as erreur:
             journal.error("Erreur SQLite modification filiere : %s", erreur)
-            raise RahmaError("Impossible de modifier la filiere.") from erreur
+            raise StockageError("Impossible de modifier la filiere.") from erreur
 
     def obtenir_filiere(self, code: str) -> Filiere | None:
         connexion = self._obtenir_connexion()
@@ -266,7 +268,7 @@ class StockageSQLite(Stockage):
             return self._ligne_vers_filiere(ligne) if ligne is not None else None
         except sqlite3.Error as erreur:
             journal.error("Erreur SQLite lecture filiere : %s", erreur)
-            raise RahmaError("Impossible de lire la filiere.") from erreur
+            raise StockageError("Impossible de lire la filiere.") from erreur
 
     def lister_filieres(self) -> list[Filiere]:
         connexion = self._obtenir_connexion()
@@ -281,7 +283,9 @@ class StockageSQLite(Stockage):
             return [self._ligne_vers_filiere(ligne) for ligne in curseur.fetchall()]
         except sqlite3.Error as erreur:
             journal.error("Erreur SQLite liste filieres : %s", erreur)
-            raise RahmaError("Impossible de charger la liste des filieres.") from erreur
+            raise StockageError(
+                "Impossible de charger la liste des filieres."
+            ) from erreur
 
     def rechercher_filieres(self, motif: str) -> list[Filiere]:
         connexion = self._obtenir_connexion()
@@ -300,7 +304,7 @@ class StockageSQLite(Stockage):
             return [self._ligne_vers_filiere(ligne) for ligne in curseur.fetchall()]
         except sqlite3.Error as erreur:
             journal.error("Erreur SQLite recherche filieres : %s", erreur)
-            raise RahmaError("La recherche de filieres a echoue.") from erreur
+            raise StockageError("La recherche de filieres a echoue.") from erreur
 
     # --- Etudiants ---
 
@@ -331,7 +335,7 @@ class StockageSQLite(Stockage):
             ) from erreur
         except sqlite3.Error as erreur:
             journal.error("Erreur SQLite ajout etudiant : %s", erreur)
-            raise RahmaError("Impossible d'enregistrer l'etudiant.") from erreur
+            raise StockageError("Impossible d'enregistrer l'etudiant.") from erreur
 
     def modifier_etudiant(self, etudiant: Etudiant) -> None:
         connexion = self._obtenir_connexion()
@@ -360,7 +364,7 @@ class StockageSQLite(Stockage):
             raise
         except sqlite3.Error as erreur:
             journal.error("Erreur SQLite modification etudiant : %s", erreur)
-            raise RahmaError("Impossible de modifier l'etudiant.") from erreur
+            raise StockageError("Impossible de modifier l'etudiant.") from erreur
 
     def obtenir_etudiant(self, matricule: str) -> Etudiant | None:
         connexion = self._obtenir_connexion()
@@ -377,7 +381,7 @@ class StockageSQLite(Stockage):
             return self._ligne_vers_etudiant(ligne) if ligne is not None else None
         except sqlite3.Error as erreur:
             journal.error("Erreur SQLite lecture etudiant : %s", erreur)
-            raise RahmaError(
+            raise StockageError(
                 "Impossible de lire les informations de l'etudiant."
             ) from erreur
 
@@ -394,7 +398,7 @@ class StockageSQLite(Stockage):
             return [self._ligne_vers_etudiant(ligne) for ligne in curseur.fetchall()]
         except sqlite3.Error as erreur:
             journal.error("Erreur SQLite liste etudiants : %s", erreur)
-            raise RahmaError(
+            raise StockageError(
                 "Impossible de charger la liste des etudiants."
             ) from erreur
 
@@ -429,7 +433,7 @@ class StockageSQLite(Stockage):
             return [self._ligne_vers_etudiant(ligne) for ligne in curseur.fetchall()]
         except sqlite3.Error as erreur:
             journal.error("Erreur SQLite recherche etudiants : %s", erreur)
-            raise RahmaError("La recherche d'etudiant a echoue.") from erreur
+            raise StockageError("La recherche d'etudiant a echoue.") from erreur
 
     def prochain_ordre_matricule(self, annee: int) -> int:
         connexion = self._obtenir_connexion()
@@ -450,7 +454,9 @@ class StockageSQLite(Stockage):
             return (max(ordres) if ordres else 0) + 1
         except sqlite3.Error as erreur:
             journal.error("Erreur SQLite ordre matricule : %s", erreur)
-            raise RahmaError("Impossible de generer le prochain matricule.") from erreur
+            raise StockageError(
+                "Impossible de generer le prochain matricule."
+            ) from erreur
 
     # --- Inscriptions ---
 
@@ -485,7 +491,7 @@ class StockageSQLite(Stockage):
             ) from erreur
         except sqlite3.Error as erreur:
             journal.error("Erreur SQLite ajout inscription : %s", erreur)
-            raise RahmaError("Impossible d'enregistrer l'inscription.") from erreur
+            raise StockageError("Impossible d'enregistrer l'inscription.") from erreur
 
     def modifier_inscription(self, inscription: Inscription) -> None:
         connexion = self._obtenir_connexion()
@@ -516,7 +522,7 @@ class StockageSQLite(Stockage):
             ) from erreur
         except sqlite3.Error as erreur:
             journal.error("Erreur SQLite modification inscription : %s", erreur)
-            raise RahmaError("Impossible de modifier l'inscription.") from erreur
+            raise StockageError("Impossible de modifier l'inscription.") from erreur
 
     def obtenir_inscription(self, numero: str) -> Inscription | None:
         connexion = self._obtenir_connexion()
@@ -534,7 +540,7 @@ class StockageSQLite(Stockage):
             return self._ligne_vers_inscription(ligne) if ligne is not None else None
         except sqlite3.Error as erreur:
             journal.error("Erreur SQLite lecture inscription : %s", erreur)
-            raise RahmaError("Impossible de lire l'inscription.") from erreur
+            raise StockageError("Impossible de lire l'inscription.") from erreur
 
     def obtenir_inscription_etudiant_annee(
         self,
@@ -556,7 +562,7 @@ class StockageSQLite(Stockage):
             return self._ligne_vers_inscription(ligne) if ligne is not None else None
         except sqlite3.Error as erreur:
             journal.error("Erreur SQLite lecture inscription annee : %s", erreur)
-            raise RahmaError(
+            raise StockageError(
                 "Impossible de verifier l'inscription de l'etudiant."
             ) from erreur
 
@@ -574,7 +580,7 @@ class StockageSQLite(Stockage):
             return [self._ligne_vers_inscription(ligne) for ligne in curseur.fetchall()]
         except sqlite3.Error as erreur:
             journal.error("Erreur SQLite liste inscriptions : %s", erreur)
-            raise RahmaError(
+            raise StockageError(
                 "Impossible de charger la liste des inscriptions."
             ) from erreur
 
@@ -589,7 +595,7 @@ class StockageSQLite(Stockage):
             return (max(ordres) if ordres else 0) + 1
         except sqlite3.Error as erreur:
             journal.error("Erreur SQLite ordre inscription : %s", erreur)
-            raise RahmaError(
+            raise StockageError(
                 "Impossible de generer le numero d'inscription."
             ) from erreur
 
@@ -635,7 +641,55 @@ class StockageSQLite(Stockage):
             ) from erreur
         except sqlite3.Error as erreur:
             journal.error("Erreur SQLite ajout versement : %s", erreur)
-            raise RahmaError("Impossible d'enregistrer le versement.") from erreur
+            raise StockageError("Impossible d'enregistrer le versement.") from erreur
+
+    def modifier_versement(
+        self,
+        versement: Versement,
+        nouveau_statut: StatutInscription,
+    ) -> None:
+        connexion = self._obtenir_connexion()
+        try:
+            with connexion:
+                curseur = connexion.execute(
+                    """
+                    UPDATE versements
+                    SET montant = ?, date_versement = ?, mode_paiement = ?
+                    WHERE numero = ?;
+                    """,
+                    (
+                        versement.montant,
+                        versement.date_versement.isoformat(),
+                        versement.mode_paiement.value,
+                        versement.numero,
+                    ),
+                )
+                if curseur.rowcount == 0:
+                    raise VersementIntrouvableError(
+                        f"Aucun versement trouve avec le numero {versement.numero}."
+                    )
+                connexion.execute(
+                    """
+                    UPDATE inscriptions
+                    SET statut = ?
+                    WHERE numero = ?;
+                    """,
+                    (nouveau_statut.value, versement.numero_inscription),
+                )
+        except VersementIntrouvableError:
+            raise
+        except sqlite3.IntegrityError as erreur:
+            journal.warning(
+                "Contrainte modification versement (%s) : %s",
+                versement.numero,
+                erreur,
+            )
+            raise RahmaError(
+                "Modification du versement refusee par les regles de la base."
+            ) from erreur
+        except sqlite3.Error as erreur:
+            journal.error("Erreur SQLite modification versement : %s", erreur)
+            raise StockageError("Impossible de modifier le versement.") from erreur
 
     def obtenir_versement(self, numero: str) -> Versement | None:
         connexion = self._obtenir_connexion()
@@ -653,7 +707,7 @@ class StockageSQLite(Stockage):
             return self._ligne_vers_versement(ligne) if ligne is not None else None
         except sqlite3.Error as erreur:
             journal.error("Erreur SQLite lecture versement : %s", erreur)
-            raise RahmaError("Impossible de lire le versement.") from erreur
+            raise StockageError("Impossible de lire le versement.") from erreur
 
     def lister_versements(
         self,
@@ -684,7 +738,7 @@ class StockageSQLite(Stockage):
             return [self._ligne_vers_versement(ligne) for ligne in curseur.fetchall()]
         except sqlite3.Error as erreur:
             journal.error("Erreur SQLite liste versements : %s", erreur)
-            raise RahmaError(
+            raise StockageError(
                 "Impossible de charger la liste des versements."
             ) from erreur
 
@@ -703,7 +757,7 @@ class StockageSQLite(Stockage):
             return int(ligne["total"]) if ligne is not None else 0
         except sqlite3.Error as erreur:
             journal.error("Erreur SQLite somme versements : %s", erreur)
-            raise RahmaError("Impossible de calculer le total verse.") from erreur
+            raise StockageError("Impossible de calculer le total verse.") from erreur
 
     def prochain_ordre_versement(self) -> int:
         connexion = self._obtenir_connexion()
@@ -716,7 +770,7 @@ class StockageSQLite(Stockage):
             return (max(ordres) if ordres else 0) + 1
         except sqlite3.Error as erreur:
             journal.error("Erreur SQLite ordre versement : %s", erreur)
-            raise RahmaError(
+            raise StockageError(
                 "Impossible de generer le numero de versement."
             ) from erreur
 
@@ -731,4 +785,4 @@ class StockageSQLite(Stockage):
             return (max(ordres) if ordres else 0) + 1
         except sqlite3.Error as erreur:
             journal.error("Erreur SQLite ordre recu : %s", erreur)
-            raise RahmaError("Impossible de generer le numero de recu.") from erreur
+            raise StockageError("Impossible de generer le numero de recu.") from erreur
