@@ -162,8 +162,10 @@ def afficher_banniere_bienvenue() -> None:
     ligne_rail = _c(rail, _COULEUR_RAIL, est_tty)
     print(_c(haut, _COULEUR_RAIL, est_tty))
 
-    # Titre en lettres blocs avec contour double trait et degrade vertical.
+    # Titre en lettres blocs avec contour double trait, centre sur la banniere.
+    largeur_banniere = 60
     if unicode_ok:
+        marge_titre = " " * max((largeur_banniere - len(_TITRE_RAHMA[0])) // 2, 0)
         for indice, ligne in enumerate(_TITRE_RAHMA):
             if est_tty:
                 corps = _colorer_ligne_titre(
@@ -173,19 +175,16 @@ def afficher_banniere_bienvenue() -> None:
                 )
             else:
                 corps = ligne
-            print(f"{ligne_rail}  {corps}")
+            print(f"{ligne_rail}  {marge_titre}{corps}")
     else:
+        marge_titre = " " * max((largeur_banniere - len(_TITRE_RAHMA_ASCII[0])) // 2, 0)
         for ligne in _TITRE_RAHMA_ASCII:
-            print(f"{ligne_rail}  {ligne}")
+            print(f"{ligne_rail}  {marge_titre}{ligne}")
 
     print(ligne_rail)
     print(
         f"{_c(sym_triangle, _COULEUR_OR, est_tty, gras=True)}  "
         f"{_c('Rahma v1.0 - Inscriptions et frais de scolarite', _COULEUR_OR, est_tty, gras=True)}"
-    )
-    print(
-        f"{ligne_rail}  "
-        f"{_c('Universite Islamique du Niger | Bachelor 3', _COULEUR_TEXTE_DOUX, est_tty)}"
     )
     print(ligne_rail)
 
